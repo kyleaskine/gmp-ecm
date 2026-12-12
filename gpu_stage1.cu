@@ -117,6 +117,7 @@ launch (const gpu_plan_t &p, uint32_t padded, const uint32_t *gpu_s_bits,
         const gpu_s1_const &kc,
         const uint32_t *gpu_dlist = NULL, const uint32_t *gpu_x0 = NULL)
 {
+  assert (count <= s_nbits && start <= s_nbits - count);
   if (p.ntt != NULL)
     {
       gpu_ntt_launch (p.ntt, padded, gpu_s_bits, s_nbits, start, count,
@@ -217,8 +218,13 @@ time_plan (const gpu_plan_t &p, uint32_t n_min)
       CUDA_CHECK (cudaEventElapsedTime (&ms, start, stop));
       if (ms >= 20 || bits >= s_nbits)
         break;
+      /* at least double, never past s_nbits: the kernels read bit
+         s_nbits - 1 - b, so start + count > s_nbits reads before s_bits
+         (a fault when another process's load skews these timings) */
       uint64_t next = (uint64_t) (bits * 30.0 / (ms > 0.1 ? ms : 0.1));
-      bits = next > 2 * bits ? (next < s_nbits ? next : s_nbits) : 2 * bits;
+      if (next < 2 * bits)
+        next = 2 * bits;
+      bits = next < s_nbits ? next : s_nbits;
     }
 
   CUDA_CHECK (cudaEventDestroy (start));
